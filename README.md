@@ -6,10 +6,10 @@ using the most CPU and each GPU. It leaves out clock speeds, fan curves, disks a
 network, so the numbers that matter while a job runs are easy to find.
 
 ```
- sysmon   orion  ·  up 18h 13m  ·  load 1.27  0.97  0.77                                                  c cpu   m mem   +/- 1s   q quit
+ sysmon   orion  ·  up 18h 13m  ·  load 1.27  0.97  0.77  ·  power 82 W                                c cpu   m mem   +/- 1s   q quit
 
  CPU     ▍░░░░░░░░░░░░░░░░░░░░░░░    1%    45°C     39 W   RAM   █▏░░░░░░░░░░░░░░░░░░░░░░    5%    5.9 / 125.7 GiB   AMD Ryzen 9 5950X
- Threads ▂▁░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░   Swap  ░░░░░░░░░░░░░░░░░░░░░░░░    0%    0.0 /  59.6 GiB
+ Threads ▂▁░▁▁░▁▁░▁▁░▁▁░▁▁░▁▁░▁▁░▁▁░▁▁░▁▁░▁▁░▁▁░▁▁░▁▁░▁▁   Swap  ░░░░░░░░░░░░░░░░░░░░░░░░    0%    0.0 /  59.6 GiB
  GPU0    ░░░░░░░░░░░░░░░░░░░░░░░░    0%    29°C     16 W   VRAM  ▍░░░░░░░░░░░░░░░░░░░░░░░    1%    1.4 /  95.6 GiB   RTX PRO 6000 Blackwell
  GPU1    ░░░░░░░░░░░░░░░░░░░░░░░░    0%    36°C     27 W   VRAM  ░░░░░░░░░░░░░░░░░░░░░░░░    0%    0.0 /  48.0 GiB   RTX A6000
 
@@ -64,12 +64,17 @@ sysmon -1         # print one snapshot and exit (works over ssh and in logs; col
 
 ## What's on screen
 
+**Title row.** Host name, uptime, load average and total power: CPU package power plus
+the draw of every GPU. There's no wall or PSU sensor, so it leaves out the motherboard,
+RAM, drives, fans and PSU losses; actual wall draw is typically 10–25% higher. If a
+reading is unavailable (e.g. RAPL isn't readable), the sum of the rest is shown as `≥N W`.
+
 **Top panel.** One row per device, all using the same columns:
 
 | Row  | Usage bar | Temp | Power | Memory |
 |------|-----------|------|-------|--------|
 | CPU  | overall utilization | Tctl (AMD) / package (Intel) | package power from RAPL (see below) | RAM used / total |
-| Threads | per-thread load as ticks on the bar track, spanning the bar, %, temp and power columns (idle threads blank; with more threads than cells, each cell shows the busiest of its threads) | | | Swap used / total |
+| Threads | per-thread load as ticks on the bar track, spanning the bar, %, temp and power columns. Threads are grouped by physical core (SMT siblings side by side, a blank cell between cores) when there's room; otherwise they're drawn without gaps, and with more threads than cells each cell shows the busiest of its threads. Idle threads get a faint tick | | | Swap used / total |
 | GPU*n* | GPU utilization | GPU temp | power draw / limit | VRAM used / total |
 
 **Process lists.** Every list has the same columns:

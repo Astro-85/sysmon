@@ -44,6 +44,7 @@ THEME = {
     "p_ok":       (114, 236, False),
     "p_warn":     (221, 236, False),
     "p_crit":     (203, 236, False),
+    "p_idle":     (240, 236, False),
     "head":       (245, 236, False),
     "head_label": (75, 236, True),
     "head_sort":  (255, 236, True),
@@ -77,6 +78,7 @@ def fmt_bytes(b):
 class CPU:
     def __init__(self):
         self.prev = self._times()
+        self.groups = self._core_groups()
 
     @staticmethod
     def _times():
@@ -87,6 +89,22 @@ class CPU:
             v = list(map(int, line.split()[1:9]))
             out.append((sum(v), v[3] + v[4]))  # total, idle+iowait
         return out
+
+    @staticmethod
+    def _core_groups():
+        """Per-thread list positions grouped by physical core, in core order, e.g.
+        [[0, 16], [1, 17], ...] on a 16-core SMT CPU; None if topology is unreadable."""
+        ids = [line.split()[0][3:] for line in read("/proc/stat").splitlines()[1:]
+               if line.startswith("cpu")]
+        cores = {}
+        for pos, cid in enumerate(ids):
+            try:
+                t = f"/sys/devices/system/cpu/cpu{cid}/topology/"
+                key = (int(read(t + "physical_package_id")), int(read(t + "core_id")))
+            except (OSError, ValueError):
+                return None
+            cores.setdefault(key, []).append(pos)
+        return sorted(cores.values())
 
     def sample(self):
         cur = self._times()
@@ -334,25 +352,36 @@ def bar(pct, width, warn, crit):
     return segs
 
 
-def thread_strip(cores, width):
+def thread_strip(cores, width, groups=None):
     """Per-thread load as vertical ticks on the bar track, exactly `width` cells wide.
-    Wider than the thread count: equal-width ticks with the spare cells spread as gaps.
-    Narrower: each cell shows the busiest of the threads it covers."""
+    With room, threads are drawn grouped by physical core (SMT siblings side by side),
+    one blank cell between cores; every tick has the same width and the strip is
+    left-aligned. Less room: equal-width ticks with no gaps. Fewer cells than threads:
+    each cell shows the busiest of the threads it covers. Idle threads get a faint tick."""
     n = len(cores)
-    cells = [None] * width  # load per cell; None = bare track
-    if n and width >= n:
-        slot = width / n
-        tick = int(slot) - 1 if slot >= 2 else 1  # leave a gap once there's room for one
-        for i, u in enumerate(cores):
-            s = int(i * slot)
-            cells[s:s + tick] = [u] * tick
+    if not groups or sum(map(len, groups)) != n or any(i >= n for g in groups for i in g):
+        groups = [[i] for i in range(n)]
+    k = max(map(len, groups), default=1)  # threads per core
+    cells = []  # load per cell; None = bare track
+    if n and len(groups) < n and (t := (width + 1) // len(groups) - 1) >= k:
+        t //= k  # cells per tick
+        for g in groups:
+            for i in g:
+                cells += [cores[i]] * t
+            cells += [None] * ((k - len(g)) * t + 1)
+    elif n and width >= n:
+        order = [i for g in groups for i in g]
+        cells = [cores[i] for i in order for _ in range(width // n)]
     elif n:
+        order = [cores[i] for g in groups for i in g]
         for c in range(width):
             lo = c * n // width
-            cells[c] = max(cores[lo:max(lo + 1, (c + 1) * n // width)])
+            cells.append(max(order[lo:max(lo + 1, (c + 1) * n // width)]))
+    cells = (cells + [None] * width)[:width]
     segs = []
-    for u in cells[:width]:
-        seg = ((" ", "track") if u is None or u < 5
+    for u in cells:
+        seg = ((" ", "track") if u is None
+               else ("▁", "p_idle") if u < 5
                else (SPARK[min(7, int(u / 12.5))], "p_" + level(u, 60, 85)))
         if segs and segs[-1][1] == seg[1]:
             segs[-1] = (segs[-1][0] + seg[0], seg[1])
@@ -406,7 +435,7 @@ def render_panel(snap, width):
                  + mem_segs("RAM", mu / GiB, mt / GiB, bw) + name(snap["cpu_name"]))
 
     # row 2: per-thread strip under the CPU bar, swap under RAM
-    spark = [(f" {'Threads':<8}", "accent")] + thread_strip(cores, strip_w) + [("   ", "")]
+    spark = [(f" {'Threads':<8}", "accent")] + thread_strip(cores, strip_w, snap["cpu_groups"]) + [("   ", "")]
     if st:
         spark += mem_segs("Swap", su / GiB, st / GiB, bw, 20, 50)
     lines.append(spark)
@@ -459,6 +488,12 @@ def render(snap, width, height, sort, interval):
     upt = f"{up // 86400}d {up % 86400 // 3600}h" if up >= 86400 else f"{up // 3600}h {up % 3600 // 60:02d}m"
     la = "  ".join(f"{x:.2f}" for x in os.getloadavg())
     title = [(" sysmon", "accent"), (f"   {socket.gethostname()}  ·  up {upt}  ·  load {la}", "dim")]
+    # Total power = CPU package + all GPUs (no wall/PSU sensor); "≥" if a reading is missing.
+    watts = [snap["cpower"]] + [g["power"] for g in snap["gpus"]]
+    known = [w for w in watts if w is not None]
+    if known:
+        title += [("  ·  power ", "dim"),
+                  (f"{'' if len(known) == len(watts) else '≥'}{sum(known):.0f} W", "")]
     keys = []
     for k, desc in (("c", "cpu"), ("m", "mem"), ("+/-", f"{interval:g}s"), ("q", "quit")):
         keys += [(k, "accent"), (f" {desc}   ", "dim")]
@@ -510,7 +545,7 @@ class Monitor:
 
     def snapshot(self):
         gs, gp = gpus()
-        return dict(cpu=self.cpu.sample(), ctemp=cpu_temp(self.hwmon), cpower=self.power.sample(),
+        return dict(cpu=self.cpu.sample(), cpu_groups=self.cpu.groups, ctemp=cpu_temp(self.hwmon), cpower=self.power.sample(),
                     cpu_name=self.cpu_name, mem=memory(), gpus=gs, gpu_procs=gp,
                     gpu_util=self.gutil.sample(gs),
                     procs=self.procs.sample(), user=self.procs.user)

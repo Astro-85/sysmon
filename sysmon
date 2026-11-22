@@ -353,31 +353,49 @@ def bar(pct, width, warn, crit):
 
 
 def thread_strip(cores, width, groups=None):
-    """Per-thread load as vertical ticks on the bar track, exactly `width` cells wide.
-    With room, threads are drawn grouped by physical core (SMT siblings side by side),
-    one blank cell between cores; every tick has the same width and the strip is
-    left-aligned. Less room: equal-width ticks with no gaps. Fewer cells than threads:
-    each cell shows the busiest of the threads it covers. Idle threads get a faint tick."""
+    """Per-thread load as vertical ticks on the bar track, filling exactly `width` cells.
+    Threads are drawn grouped by physical core (SMT siblings side by side) with one blank
+    cell between cores when there's room, else with no gaps. Cells that don't divide
+    evenly widen whole cores by one cell per thread, spread evenly along the strip, so
+    siblings always match and widths differ by at most one cell. Fewer cells than
+    threads: each cell shows the busiest of the threads it covers. Idle threads get a
+    faint tick."""
     n = len(cores)
     if not groups or sum(map(len, groups)) != n or any(i >= n for g in groups for i in g):
         groups = [[i] for i in range(n)]
-    k = max(map(len, groups), default=1)  # threads per core
+    G, k = len(groups), max(map(len, groups), default=1)  # cores, threads per core
+    order = [i for g in groups for i in g]
     cells = []  # load per cell; None = bare track
-    if n and len(groups) < n and (t := (width + 1) // len(groups) - 1) >= k:
-        t //= k  # cells per tick
-        for g in groups:
-            for i in g:
-                cells += [cores[i]] * t
-            cells += [None] * ((k - len(g)) * t + 1)
-    elif n and width >= n:
-        order = [i for g in groups for i in g]
-        cells = [cores[i] for i in order for _ in range(width // n)]
+    if n and width >= n:
+        gap = int(k > 1 and width - (G - 1) >= n)
+        base, extra = divmod(width - gap * (G - 1), n)
+        wide, spare = divmod(extra, k)  # cores that get +1 cell per thread; leftover cells
+        if len({len(g) for g in groups}) == 1 and (gap or not spare):
+            gaps = [gap] * (G - 1)
+            if spare:
+                gaps[(G - 1) // 2] += spare  # < k cells; only with mixed rounding
+            for c, g in enumerate(groups):
+                w = base + ((c + 1) * wide // G - c * wide // G)
+                for i in g:
+                    cells += [cores[i]] * w
+                if c < G - 1:
+                    cells += [None] * gaps[c]
+        else:  # uneven core sizes (hybrid CPUs) or no room for gaps: spread per thread
+            T = width - gap * (G - 1)
+            pos = 0
+            for c, g in enumerate(groups):
+                for i in g:
+                    w = (pos + 1) * T // n - pos * T // n
+                    cells += [cores[i]] * w
+                    pos += 1
+                if gap and c < G - 1:
+                    cells += [None]
     elif n:
-        order = [cores[i] for g in groups for i in g]
+        loads = [cores[i] for i in order]
         for c in range(width):
             lo = c * n // width
-            cells.append(max(order[lo:max(lo + 1, (c + 1) * n // width)]))
-    cells = (cells + [None] * width)[:width]
+            cells.append(max(loads[lo:max(lo + 1, (c + 1) * n // width)]))
+    cells = (cells + [None] * width)[:width]  # safety net; the layouts above fill exactly
     segs = []
     for u in cells:
         seg = ((" ", "track") if u is None

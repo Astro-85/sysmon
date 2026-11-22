@@ -74,15 +74,15 @@ reading is unavailable (e.g. RAPL isn't readable), the sum of the rest is shown 
 | Row  | Usage bar | Temp | Power | Memory |
 |------|-----------|------|-------|--------|
 | CPU  | overall utilization | Tctl (AMD) / package (Intel) | package power from RAPL (see below) | RAM used / total |
-| Threads | per-thread load as ticks on the bar track, spanning the bar, %, temp and power columns. Threads are grouped by physical core (SMT siblings side by side, a blank cell between cores) when there's room; otherwise they're drawn without gaps, and with more threads than cells each cell shows the busiest of its threads. Idle threads get a faint tick | | | Swap used / total |
+| Threads | per-thread load as ticks on the bar track, spanning the bar, %, temp and power columns. The ticks always fill that full width, at any window size. Threads are grouped by physical core (SMT siblings side by side, a blank cell between cores) when there's room, otherwise drawn without gaps. When the cells don't divide evenly, some cores are one cell per thread wider, spread evenly along the strip; siblings always match. With more threads than cells, each cell shows the busiest of its threads. Idle threads get a faint tick | | | Swap used / total |
 | GPU*n* | GPU utilization | GPU temp | power draw / limit | VRAM used / total |
 
 **Window size.** The layout follows the terminal size live, including while you drag the
 window edge:
 
 - Bars grow with the window, up to 80 cells. From about 116 columns the device names
-  appear at the right, and on wide windows each thread tick in the Threads strip
-  becomes 2 cells wide.
+  appear at the right. The Threads strip grows with the bars, and its ticks widen to
+  fill it.
 - Below about 87 columns the memory rows move under their device (CPU, RAM, Threads,
   Swap, GPU0, VRAM, …), so every number stays visible. The top panel takes twice as many
   rows, so the process list is shorter. Rows stay whole down to about 39 columns.

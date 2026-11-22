@@ -402,50 +402,64 @@ def watt_seg(w):
     return (f"{w:7.0f} W", "") if w is not None else (f"{'–':>7}  ", "faint")
 
 
-def mem_segs(label, used, total, bw, warn=70, crit=90):
-    """RAM/VRAM/Swap half of a panel row; used/total in GiB."""
+def mem_segs(label, used, total, bw, warn=70, crit=90, label_w=6):
+    """RAM/VRAM/Swap half of a panel row (or a whole row when stacked); used/total in GiB."""
     p = 100 * used / total if total else None
-    return ([(f"{label:<6}", "accent")] + bar(p, bw, warn, crit)
+    return ([(f"{label:<{label_w}}", "accent")] + bar(p, bw, warn, crit)
             + [pct_seg(p, warn, crit), (f"{used:7.1f} / {total:5.1f} GiB", "")])
 
 
-# Panel columns: gutter 1 · label 8 · bar · pct 6 · temp 8 · power 9 · gap 3
-#                · label 6 · bar · pct 6 · "used / total GiB" 19
+# Side-by-side panel columns: gutter 1 · label 8 · bar · pct 6 · temp 8 · power 9 · gap 3
+#                             · label 6 · bar · pct 6 · "used / total GiB" 19 [· name]
+# Stacked (narrow windows): each memory row goes under its device, one bar per row:
+#   device:  gutter 1 · label 8 · bar · pct 6 · temp 8 · power 9
+#   memory:  gutter 1 · label 8 · bar · pct 6 · "used / total GiB" 19
 # The Threads strip under the CPU bar spans bar + pct + temp + power.
 PANEL_FIXED = 1 + 8 + 6 + 8 + 9 + 3 + 6 + 6 + 19
+STACKED_FIXED = 1 + 8 + 6 + 19
+BAR_MIN, BAR_MIN_SIDE, BAR_MAX = 4, 10, 80
 
 
 def render_panel(snap, width):
-    names = [snap["cpu_name"]] + [g["name"] for g in snap["gpus"]]
-    name_w = max(map(len, names)) + 3
-    if width - PANEL_FIXED - name_w < 2 * 12:  # squeeze: drop device names first
-        name_w = 0
-    bw = max(6, min(36, (width - PANEL_FIXED - name_w) // 2))
+    width -= 1  # curses can't draw in the last column
+    stacked = (width - PANEL_FIXED) // 2 < BAR_MIN_SIDE
+    name_w = 0
+    if stacked:
+        bw = max(BAR_MIN, min(BAR_MAX, width - STACKED_FIXED))
+    else:
+        names = [snap["cpu_name"]] + [g["name"] for g in snap["gpus"]]
+        name_w = max(map(len, names)) + 3
+        if width - PANEL_FIXED - name_w < 2 * 12:  # squeeze: drop device names first
+            name_w = 0
+        bw = max(BAR_MIN, min(BAR_MAX, (width - PANEL_FIXED - name_w) // 2))
     strip_w = bw + 6 + 8 + 9  # Threads strip: from the bar's start to the end of power
 
     def name(n):
         return [("   " + n, "dim")] if name_w else []
 
+    def row(device, mem):
+        """Device segments with their memory segments beside them, or below when stacked."""
+        if not mem:
+            return [device]
+        if stacked:
+            return [device, [(" ", "")] + mem(8)]
+        return [device + [("   ", "")] + mem(6)]
+
     lines = []
     total, cores = snap["cpu"]
     mu, mt, su, st = snap["mem"]
-    lines.append([(f" {'CPU':<8}", "accent")] + bar(total, bw, 60, 85)
-                 + [pct_seg(total, 60, 85), temp_seg(snap["ctemp"], 75, 85),
-                    watt_seg(snap["cpower"]), ("   ", "")]
-                 + mem_segs("RAM", mu / GiB, mt / GiB, bw) + name(snap["cpu_name"]))
-
-    # row 2: per-thread strip under the CPU bar, swap under RAM
-    spark = [(f" {'Threads':<8}", "accent")] + thread_strip(cores, strip_w, snap["cpu_groups"]) + [("   ", "")]
-    if st:
-        spark += mem_segs("Swap", su / GiB, st / GiB, bw, 20, 50)
-    lines.append(spark)
+    lines += row([(f" {'CPU':<8}", "accent")] + bar(total, bw, 60, 85)
+                 + [pct_seg(total, 60, 85), temp_seg(snap["ctemp"], 75, 85), watt_seg(snap["cpower"])],
+                 lambda lw: mem_segs("RAM", mu / GiB, mt / GiB, bw, label_w=lw) + name(snap["cpu_name"]))
+    # per-thread strip under the CPU bar, swap under RAM
+    lines += row([(f" {'Threads':<8}", "accent")] + thread_strip(cores, strip_w, snap["cpu_groups"]),
+                 st and (lambda lw: mem_segs("Swap", su / GiB, st / GiB, bw, 20, 50, label_w=lw)))
 
     for g in snap["gpus"]:
-        lines.append([(f" {'GPU' + str(g['idx']):<8}", "accent")] + bar(g["util"], bw, 60, 85)
-                     + [pct_seg(g["util"], 60, 85), temp_seg(g["temp"], 75, 85),
-                        watt_seg(g["power"]), ("   ", "")]
-                     + mem_segs("VRAM", (g["mem_used"] or 0) / 1024, (g["mem_total"] or 0) / 1024, bw)
-                     + name(g["name"]))
+        lines += row([(f" {'GPU' + str(g['idx']):<8}", "accent")] + bar(g["util"], bw, 60, 85)
+                     + [pct_seg(g["util"], 60, 85), temp_seg(g["temp"], 75, 85), watt_seg(g["power"])],
+                     lambda lw, g=g: mem_segs("VRAM", (g["mem_used"] or 0) / 1024,
+                                              (g["mem_total"] or 0) / 1024, bw, label_w=lw) + name(g["name"]))
     if not snap["gpus"]:
         lines.append([(f" {'GPU':<8}", "accent"), ("nvidia-smi unavailable", "faint")])
     return lines
@@ -487,18 +501,28 @@ def render(snap, width, height, sort, interval):
     up = int(float(read("/proc/uptime").split()[0]))
     upt = f"{up // 86400}d {up % 86400 // 3600}h" if up >= 86400 else f"{up // 3600}h {up % 3600 // 60:02d}m"
     la = "  ".join(f"{x:.2f}" for x in os.getloadavg())
-    title = [(" sysmon", "accent"), (f"   {socket.gethostname()}  ·  up {upt}  ·  load {la}", "dim")]
     # Total power = CPU package + all GPUs (no wall/PSU sensor); "≥" if a reading is missing.
     watts = [snap["cpower"]] + [g["power"] for g in snap["gpus"]]
     known = [w for w in watts if w is not None]
-    if known:
-        title += [("  ·  power ", "dim"),
-                  (f"{'' if len(known) == len(watts) else '≥'}{sum(known):.0f} W", "")]
-    keys = []
+    power = ([("  ·  power ", "dim"), (f"{'' if len(known) == len(watts) else '≥'}{sum(known):.0f} W", "")]
+             if known else [])
+    host = [(" sysmon", "accent"), (f"   {socket.gethostname()}", "dim")]
+    uptime, load = [(f"  ·  up {upt}", "dim")], [(f"  ·  load {la}", "dim")]
+    # Key hints, right-aligned: full, then compact, then none as the window narrows.
+    full, short = [], []
     for k, desc in (("c", "cpu"), ("m", "mem"), ("+/-", f"{interval:g}s"), ("q", "quit")):
-        keys += [(k, "accent"), (f" {desc}   ", "dim")]
-    pad = width - sum(len(t) for t, _ in title + keys)
-    lines = [title + [(" " * max(2, pad), "")] + keys, []]
+        full += [(k, "accent"), (f" {desc}   ", "dim")]
+        short += [(k, "accent"), (f" {interval:g}s  " if k == "+/-" else "  ", "dim")]
+    # As the window narrows, drop key hints first, then the load average, then uptime.
+    tlen = lambda segs: sum(len(t) for t, _ in segs)
+    title, keys = host + power, []
+    for t, ks in ((host + uptime + load + power, full), (host + uptime + load + power, short),
+                  (host + uptime + load + power, []), (host + uptime + power, []), (host + power, [])):
+        if tlen(t) + (2 + tlen(ks) if ks else 0) < width:
+            title, keys = t, ks
+            break
+    pad = width - tlen(title) - tlen(keys)
+    lines = [title + [(" " * max(2, pad), "")] + keys if keys else title, []]
     lines += render_panel(snap, width)
     lines.append([])
 
@@ -603,6 +627,9 @@ def run_curses(stdscr, interval, sort):
         k = stdscr.getch()
         if k in (ord("q"), ord("Q"), 27):
             return
+        elif k == curses.KEY_RESIZE:
+            curses.update_lines_cols()
+            stdscr.clear()  # repaint every cell on the next refresh, not just the diff
         elif k == ord("c"):
             sort = "cpu"
         elif k == ord("m"):

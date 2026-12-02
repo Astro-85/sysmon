@@ -6,7 +6,7 @@ using the most CPU and each GPU. It leaves out clock speeds, fan curves, disks a
 network, so the numbers that matter while a job runs are easy to find.
 
 ```
- sysmon   orion  ·  up 18h 13m  ·  load 1.27  0.97  0.77  ·  power 82 W                                c cpu   m mem   +/- 1s   q quit
+ sysmon   gpubox  ·  up 18h 13m  ·  load 1.27  0.97  0.77  ·  power 82 W                               c cpu   m mem   +/- 1s   q quit
 
  CPU     ▍░░░░░░░░░░░░░░░░░░░░░░░    1%    45°C     39 W   RAM   █▏░░░░░░░░░░░░░░░░░░░░░░    5%    5.9 / 125.7 GiB   AMD Ryzen 9 5950X
  Threads ▂▁░▁▁░▁▁░▁▁░▁▁░▁▁░▁▁░▁▁░▁▁░▁▁░▁▁░▁▁░▁▁░▁▁░▁▁░▁▁   Swap  ░░░░░░░░░░░░░░░░░░░░░░░░    0%    0.0 /  59.6 GiB
@@ -14,14 +14,14 @@ network, so the numbers that matter while a job runs are easy to find.
  GPU1    ░░░░░░░░░░░░░░░░░░░░░░░░    0%    36°C     27 W   VRAM  ░░░░░░░░░░░░░░░░░░░░░░░░    0%    0.0 /  48.0 GiB   RTX A6000
 
  CPU        PID  USER        ▾CPU%     RAM   GPU%    VRAM  COMMAND
-        1606645  andrew      100.7    3.4G    0.0    662M  python run.py --state B --device cuda:0
-        1609240  andrew       26.9    894M   36.0    1.0G  python train.py
+        1606645  alice       100.7    3.4G    0.0    662M  python run.py --state B --device cuda:0
+        1609240  alice        26.9    894M   36.0    1.0G  python train.py
            1383  root          3.0     78M      –       –  coolercontrold
  GPU0       PID  USER         CPU%     RAM   GPU%   ▾VRAM  COMMAND
-        1609240  andrew       26.9    894M   26.0    710M  python train.py
-        1606645  andrew      100.7    3.4G    0.0    662M  python run.py --state B --device cuda:0
+        1609240  alice        26.9    894M   26.0    710M  python train.py
+        1606645  alice       100.7    3.4G    0.0    662M  python run.py --state B --device cuda:0
  GPU1       PID  USER         CPU%     RAM   GPU%   ▾VRAM  COMMAND
-        1609240  andrew       26.9    894M   10.0    326M  python train.py
+        1609240  alice        26.9    894M   10.0    326M  python train.py
 ```
 
 In a terminal it's in color: bars go from green to yellow to red as they fill, high
@@ -39,8 +39,8 @@ temperatures are highlighted, and idle processes and threads fade out.
 ## Install
 
 ```bash
-git clone <this repo> ~/codebases/sysmon       # or use the existing checkout
-ln -sf ~/codebases/sysmon/sysmon ~/.local/bin/sysmon
+git clone https://github.com/Astro-85/sysmon.git ~/sysmon
+ln -sf ~/sysmon/sysmon ~/.local/bin/sysmon
 ```
 
 With the symlink, `git pull` or local edits take effect right away. Make sure
@@ -150,3 +150,7 @@ the counter to all users.
 - No history graphs, process filtering or killing. Use `btop`, `nvtop` or `nvitop`
   for those.
 - It's written in Python and uses about 3% of one core at a 1 s refresh.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
